@@ -1,0 +1,49 @@
+rules_version = '2';
+// Firebase Console → Firestore Database → Rules sekmesine yapıştır ve "Publish"e bas.
+// (Bu dosya Cloudflare'e yüklenince çalışmaz; kurallar yalnızca Firebase konsolundan yayınlanınca geçerli olur.)
+//
+// YÖNETİCİ EKLEMEK (yalnızca konsoldan):
+//   Firestore → "Start collection" → koleksiyon adı: admins
+//   Belge kimliği (Document ID): yöneticinin kullanıcı kimliği (Authentication → Users → User UID)
+//   Alan: herhangi bir şey, ör. not = "yönetici"
+// Yönetici bilgisi üyenin kendi profilinde durmaz; üyeler kimin yönetici olduğunu göremez,
+// kimse kendini yönetici yapamaz (admins koleksiyonuna istemciden yazmak kapalı).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function str(f, max) { return f is string && f.size() <= max; }
+
+    // Yönetici listesi: herkes yalnızca KENDİ belgesinin var olup olmadığını sorabilir; yazma tamamen kapalı
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // Profil: herkes yalnızca kendi belgesini okur/yazar. "role" alanı eklenemez/değiştirilemez (eski belgelerdeki aynen kalır).
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid && !('role' in request.resource.data);
+      allow update: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.get('role', null) == resource.data.get('role', null);
+      allow delete: if false;
+    }
+
+    // Haber ve tarih olayları: herkes okur; YALNIZCA yönetici ekler ve kaldırır; düzenleme kapalı
+    match /news/{id} {
+      allow read: if true;
+      allow create: if isAdmin() && request.resource.data.authorId == request.auth.uid
+                    && str(request.resource.data.title, 160) && str(request.resource.data.body, 4000);
+      allow delete: if isAdmin();
+      allow update: if false;
+    }
+    match /history/{id} {
+      allow read: if true;
+      allow create: if isAdmin() && request.resource.data.authorId == request.auth.uid
+                    && str(request.resource.data.title, 160) && str(request.resource.data.desc, 4000);
+      allow delete: if isAdmin();
+      allow update: if false;
+    }
+  }
+}

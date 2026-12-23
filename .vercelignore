@@ -1,0 +1,5 @@
+.env*
+.wrangler
+.vercel
+.gitignore
+firestore.rules
